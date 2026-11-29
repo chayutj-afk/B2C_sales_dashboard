@@ -1103,14 +1103,46 @@
   <div class="header">
     <div>
       <h1>Consult Slot Monitoring</h1>
-      <div class="sub">ติดตามจำนวน Available Slot และ %Occupied ของนัดปรึกษา (Consultation) เพื่อดูว่า slot ที่เปิดไว้เพียงพอหรือไม่</div>
+      <div class="sub">Demand vs Supply ของนัดปรึกษา (Consultation) — slot ที่เปิดพอไหม · เกณฑ์: ลูกค้ารอคิวไม่เกิน 24 ชม. และ occupancy ไม่เกิน 80%</div>
     </div>
   </div>
 
   <div id="slotsStateMsg" class="state-msg">กำลังโหลดข้อมูล…</div>
 
   <div id="slotsContent" style="display:none;">
-    <div class="section-title"><span class="n">1</span> %Occupied ในอดีต (ก่อนวันนี้)
+    <div id="slotStaleNote"></div>
+
+    <div class="section-title"><span class="n">1</span> ตอนนี้ลูกค้ารอคิวเกิน 24 ชม. ไหม
+      <span class="section-hint" id="slotNowAsOf"></span>
+    </div>
+    <div class="cards" id="slotNowCards"></div>
+    <div id="slotNowNote"></div>
+
+    <div class="section-title" style="margin-top:28px;"><span class="n">2</span> วางแผน slot รายเดือน (เป้า occupancy ≤ 80%)
+      <span class="section-hint">ใช้ตอน CF ตารางเดือนถัดไป และเช็คว่าต้องเปิดเพิ่มระหว่างเดือนไหม</span>
+    </div>
+    <div class="controls" style="margin-bottom:10px;" id="slotPlanTabs"></div>
+    <div class="cards" id="slotPlanCards"></div>
+    <div class="chart-card">
+      <h3 id="slotPlanTitle">เปิดไว้ vs ควรเปิด — วันของสัปดาห์ × ช่วงเวลา</h3>
+      <div id="slotPlanMatrix" class="heatmap-wrap"></div>
+      <div class="chart-hint">ตัวเลข = slot ที่เปิดไว้ / slot ที่ควรเปิด (รวมทุกวันที่ในเดือน) · 🟢 พอ (occupancy คาด ≤ 80%) · 🟡 พอรับ แต่ occupancy คาด &gt; 80% · 🔴 ไม่พอ demand</div>
+    </div>
+    <div class="chart-card" style="margin-top:12px;">
+      <h3 id="slotPlanListTitle">วัน-ช่วงเวลาที่ควรเปิด slot เพิ่ม</h3>
+      <div id="slotPlanList" style="max-height:380px;overflow:auto;"></div>
+    </div>
+
+    <div class="section-title" style="margin-top:28px;"><span class="n">3</span> Demand vs Supply รายสัปดาห์
+      <span class="section-hint">16 สัปดาห์ย้อนหลัง + 8 สัปดาห์ข้างหน้า</span>
+    </div>
+    <div class="chart-card">
+      <div class="chart-wrap tall"><canvas id="slotTrendChart"></canvas></div>
+      <div class="chart-hint">Booked ของสัปดาห์ที่ผ่านมาคือ demand จริง · สัปดาห์ข้างหน้าใช้ demand คาดการณ์ (ค่าเฉลี่ย 6 สัปดาห์ล่าสุด) · เส้นประ = slot ที่ควรเปิด (demand ÷ 80%)</div>
+    </div>
+
+    <div class="section-title" style="margin-top:36px;color:var(--muted);">เจาะดูรายละเอียด</div>
+    <div class="section-title"><span class="n">4</span> %Occupied ในอดีต (ก่อนวันนี้)
       <span class="section-hint">วันของสัปดาห์ (แถว) × เวลา (คอลัมน์) — สีเข้มขึ้น = %Occupied สูงขึ้น</span>
     </div>
     <div class="controls" style="margin-bottom:10px;">
@@ -1131,7 +1163,7 @@
       <div class="chart-hint">คลิกที่ช่องเพื่อดูรายละเอียดแต่ละวันที่ในช่องนั้น</div>
     </div>
 
-    <div class="section-title" style="margin-top:28px;"><span class="n">2</span> %Occupied ในอนาคต (ตั้งแต่วันนี้ ถึง 30 วันข้างหน้า)
+    <div class="section-title" style="margin-top:28px;"><span class="n">5</span> %Occupied ในอนาคต (ตั้งแต่วันนี้ ถึง 30 วันข้างหน้า)
       <span class="section-hint" id="slotFutureRange"></span>
     </div>
     <div class="cards" id="slotFutureCards"></div>
@@ -1141,7 +1173,7 @@
       <div class="chart-hint">คลิกที่ช่องเพื่อดูว่าวันที่ไหนยังเหลือ slot ให้จองอยู่เท่าไหร่ และ occupied ไปแล้วกี่%</div>
     </div>
 
-    <div class="section-title" style="margin-top:28px;"><span class="n">3</span> รายละเอียดรายวัน (ทีละ 7 วัน)
+    <div class="section-title" style="margin-top:28px;"><span class="n">6</span> รายละเอียดรายวัน (ทีละ 7 วัน)
       <span class="section-hint" id="slotDailyRangeLabel"></span>
     </div>
     <div class="controls" style="margin-bottom:10px;">
@@ -1156,9 +1188,9 @@
     </div>
 
     <div class="footnote">
-      ข้อมูลจากชีท "Consultation Slot Moniroting" · %Occupied = จำนวน Booked ÷ จำนวน Available ต่อช่วงเวลา 20 นาที ·
+      ข้อมูลจาก n8n (EdCon Slots Monitoring › data from n8n) ผ่าน Snapshot Engine อัปเดตทุกชั่วโมง · Available = slot ที่เปิด (ว่าง + จองแล้ว) · %Occupied = Booked ÷ Available ต่อช่วงเวลา 20 นาที · เช้า 10:00–12:40 · บ่าย 13:00–15:40 · เย็น 16:00–20:00 · demand คาดการณ์ = ค่าเฉลี่ยยอดจองต่อวันของวันในสัปดาห์และช่วงเวลานั้น 6 สัปดาห์ล่าสุด · slot ที่ควรเปิด = demand ÷ 0.8 ·
       ช่องสีเทา "–" หมายถึงยังไม่ได้เปิด slot ในวัน/เวลานั้นเลย (ไม่ใช่ 0% occupied) · ช่อง "···" หมายถึงไม่มีข้อมูลของวันที่นั้นในชีทเลย ·
-      Heatmap ส่วนที่ 1-2 รวมข้อมูลจากทุกวันที่ที่ตรงกับวันของสัปดาห์และเวลานั้นภายในช่วงที่เลือก · ส่วนที่ 3 แสดงข้อมูลรายวันจริงทีละ 7 วัน
+      Heatmap ส่วนที่ 4-5 รวมข้อมูลจากทุกวันที่ที่ตรงกับวันของสัปดาห์และเวลานั้นภายในช่วงที่เลือก · ส่วนที่ 6 แสดงข้อมูลรายวันจริงทีละ 7 วัน
     </div>
   </div>
 
@@ -2900,7 +2932,7 @@
       const includedDates = inMonth.filter(r => r.date < today).map(r => r.date).sort();
       const lastIncluded = includedDates[includedDates.length - 1];
       noteHtml = lastIncluded
-        ? `<div class="fc-note warn">เดือนนี้เป็นเดือนปัจจุบัน — รวมเฉพาะข้อมูลก่อนวันนี้ (ถึงวันที่ ${lastIncluded}) วันที่เหลือของเดือนเป็นอนาคต ดูได้ที่ส่วนที่ 2-3 ด้านล่าง</div>`
+        ? `<div class="fc-note warn">เดือนนี้เป็นเดือนปัจจุบัน — รวมเฉพาะข้อมูลก่อนวันนี้ (ถึงวันที่ ${lastIncluded}) วันที่เหลือของเดือนเป็นอนาคต ดูได้ที่ส่วนที่ 5-6 ด้านล่าง</div>`
         : `<div class="fc-note warn">เดือนนี้เป็นเดือนปัจจุบัน — ยังไม่มีวันที่ผ่านมาแล้วเลยในเดือนนี้</div>`;
     }
     document.getElementById('slotHistTitle').textContent = `%Occupied รายวัน/เวลา — ${slotsMonthLabel(m)}`;
@@ -3017,7 +3049,7 @@
     const content = document.getElementById('slotsContent');
     const rows = SLOTS_ROWS;
     if (!rows || !rows.length) {
-      msg.textContent = 'ไม่พบข้อมูลจากชีท Consultation Slot Moniroting';
+      msg.textContent = 'ไม่พบข้อมูล slot (แท็บ Slot Now)';
       msg.classList.add('err'); msg.style.display = 'block'; content.style.display = 'none';
       return;
     }
@@ -3034,6 +3066,276 @@
     slotsRenderFuture();
     SLOTS_BY_DATE = slotsBuildByDate(rows);
     slotsRenderDailyGrid();
+    slotsRenderStale();
+    slotsRenderNow();
+    slotsRenderTrend();
+  }
+
+  // ---------- Demand vs Supply (sections 1-3) ----------
+  const SLOTS_TARGET_OCC = 0.8;          // plan so expected occupancy ≤ 80%
+  const SLOTS_BASELINE_DAYS = 42;        // demand baseline = last 6 weeks
+  const SLOTS_WIN_NAMES = ['เช้า', 'บ่าย', 'เย็น'];
+  const slotsWin = i => (i <= 8 ? 0 : (i <= 17 ? 1 : 2));
+  let SLOTS_24H = [], SLOTS_META = {}, slotPlanMonth = null, slotTrendChartObj = null;
+
+  function slotsDowOf(dateStr) {
+    const [y, m, d] = dateStr.split('-').map(Number);
+    return SLOTS_DOW_ORDER[new Date(y, m - 1, d).getDay()];
+  }
+  function slotsKeyOf(dt) {
+    return dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0') + '-' + String(dt.getDate()).padStart(2, '0') +
+      ' ' + String(dt.getHours()).padStart(2, '0') + ':' + String(dt.getMinutes()).padStart(2, '0');
+  }
+  function slotsDateOfKey(k) {
+    const [d, t] = k.split(' '); const [y, m, dd] = d.split('-').map(Number); const [hh, mm] = t.split(':').map(Number);
+    return new Date(y, m - 1, dd, hh, mm);
+  }
+
+  function parseSlotNowCSV(csvText) {
+    const grid = parseCSV(csvText);
+    const byDate = {};
+    for (let r = 1; r < grid.length; r++) {
+      const row = grid[r] || [];
+      const d = (row[0] || '').trim(), t = (row[1] || '').trim().slice(0, 5);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) continue;
+      const ti = SLOTS_TIMES.indexOf(t);
+      if (ti < 0) continue;
+      const open = Number(row[2]) || 0, booked = Number(row[3]) || 0;
+      const o = byDate[d] || (byDate[d] = { date: d, dow: slotsDowOf(d), avail: Array(31).fill(0), booked: Array(31).fill(0), availTotal: 0, bookedTotal: 0 });
+      o.avail[ti] += open + booked; o.booked[ti] += booked;
+      o.availTotal += open + booked; o.bookedTotal += booked;
+    }
+    return Object.keys(byDate).sort().map(k => byDate[k]);
+  }
+
+  async function slotsFetchTab(sheet, range) {
+    const url = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(sheet)}&range=${range}&cb=${Date.now()}`;
+    const resp = await fetch(url, { cache: 'no-store' });
+    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+    return parseCSV(await resp.text());
+  }
+  async function slotsLoadExtras() {
+    try {
+      const g = await slotsFetchTab('Slot Meta', 'A1:B3');
+      SLOTS_META = {}; g.slice(1).forEach(r => { if (r[0]) SLOTS_META[r[0].trim()] = (r[1] || '').trim(); });
+    } catch (e) { SLOTS_META = {}; }
+    try {
+      const g = await slotsFetchTab('Slot 24h', 'A1:G10000');
+      SLOTS_24H = g.slice(1).filter(r => /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test((r[0] || '').trim()))
+        .map(r => ({ at: r[0].trim(), open24: Number(r[1]) || 0, cap24: Number(r[2]) || 0 }));
+    } catch (e) { SLOTS_24H = []; }
+  }
+
+  function slotsHoursAgo(k) { return k ? (Date.now() - slotsDateOfKey(k).getTime()) / 3600e3 : null; }
+  function slotsRelTxt(hours) {
+    if (hours == null) return '';
+    if (hours < 1) return 'อีก ' + Math.max(1, Math.round(hours * 60)) + ' นาที';
+    if (hours < 48) return 'อีก ' + Math.round(hours) + ' ชม.';
+    return 'อีก ' + Math.round(hours / 24) + ' วัน';
+  }
+  function slotsFmtKey(k) {
+    if (!k) return '—';
+    const [d, t] = k.split(' ');
+    return `${slotsFormatDateHeader(d)} ${t}`;
+  }
+
+  function slotsRenderStale() {
+    const el = document.getElementById('slotStaleNote');
+    const upd = SLOTS_META.updated_at, chg = SLOTS_META.last_changed_at;
+    const hU = slotsHoursAgo(upd), hC = slotsHoursAgo(chg);
+    let msg = '';
+    if (hU != null && hU > 3) msg = `⚠️ Snapshot Engine ไม่ได้ดึงข้อมูล slot มา ${Math.round(hU)} ชม. แล้ว (ล่าสุด ${upd}) — ตัวเลขด้านล่างอาจไม่ล่าสุด`;
+    else if (hC != null && hC > 24) msg = `⚠️ ข้อมูล slot จาก n8n ไม่เปลี่ยนเลยมา ${Math.round(hC / 24 * 10) / 10} วัน (เปลี่ยนล่าสุด ${chg}) — n8n อาจหยุดทำงาน ควรแจ้งผู้ดูแล workflow`;
+    el.innerHTML = msg ? `<div class="fc-note warn" style="font-size:13px;padding:10px 12px;border:1px solid #fcd34d;background:#fffbeb;border-radius:10px;margin-bottom:6px;">${msg}</div>` : '';
+  }
+
+  // Section 1 — ≤24h rule, computed from the current state at view time
+  function slotsRenderNow() {
+    const now = new Date(), nowK = slotsKeyOf(now);
+    const k24 = slotsKeyOf(new Date(now.getTime() + 24 * 3600e3));
+    const opens = [];
+    let open24 = 0, cap24 = 0;
+    SLOTS_ROWS.forEach(r => {
+      for (let i = 0; i < 31; i++) {
+        if (!r.avail[i]) continue;
+        const k = r.date + ' ' + SLOTS_TIMES[i];
+        if (k <= nowK) continue;
+        const open = r.avail[i] - r.booked[i];
+        if (k <= k24) { open24 += open; cap24 += r.avail[i]; }
+        if (open > 0) opens.push({ k, i, dow: r.dow, open });
+      }
+    });
+    opens.sort((a, b) => (a.k < b.k ? -1 : 1));
+    const first = opens[0], firstEve = opens.find(o => slotsWin(o.i) === 2), firstWe = opens.find(o => o.dow === 'Saturday' || o.dow === 'Sunday');
+    const hrs = o => (o ? (slotsDateOfKey(o.k) - now) / 3600e3 : null);
+    const card = (label, o, extra) => {
+      const h = hrs(o), bad = h == null || h > 24;
+      return `<div class="card"><div class="label">${label}</div>
+        <div class="value" style="font-size:20px;color:${bad ? 'var(--bad)' : 'var(--good)'}">${o ? slotsFmtKey(o.k) : 'ไม่มี slot ว่าง'}</div>
+        <div class="sub2">${o ? slotsRelTxt(h) + (bad ? ' · เกิน 24 ชม.' : '') : 'ยังไม่เปิด slot ข้างหน้า'}${extra || ''}</div></div>`;
+    };
+    document.getElementById('slotNowAsOf').textContent = SLOTS_META.updated_at ? `ข้อมูล ณ ${SLOTS_META.updated_at}` : '';
+    document.getElementById('slotNowCards').innerHTML =
+      `<div class="card"><div class="label">Slot ว่างใน 24 ชม.ข้างหน้า</div>
+        <div class="value" style="color:${open24 > 0 ? 'var(--good)' : 'var(--bad)'}">${fmtNum(open24)}</div>
+        <div class="sub2">จาก ${fmtNum(cap24)} slot ที่เปิด · ${open24 > 0 ? '🟢 ผ่านเกณฑ์ 24 ชม.' : '🔴 ลูกค้าใหม่ต้องรอเกิน 24 ชม.'}</div></div>` +
+      card('คิวว่างเร็วสุด (ทุกช่วง)', first) +
+      card('คิวว่างเร็วสุด ช่วงเย็น (16:00+)', firstEve) +
+      card('คิวว่างเร็วสุด เสาร์–อาทิตย์', firstWe);
+
+    // Look ahead 7 days: hours (08:00–21:00, when customers reach out) where the next open slot is > 24h away
+    const breaches = [];
+    for (let h = 0; h < 7 * 24; h++) {
+      const t = new Date(now.getTime() + h * 3600e3);
+      if (t.getHours() < 8 || t.getHours() > 21) continue;
+      const tk = slotsKeyOf(t);
+      const nxt = opens.find(o => o.k > tk);
+      const wait = nxt ? (slotsDateOfKey(nxt.k) - t) / 3600e3 : Infinity;
+      if (wait > 24) {
+        const day = tk.slice(0, 10), last = breaches[breaches.length - 1];
+        if (last && last.day === day && last.toH === t.getHours() - 1) last.toH = t.getHours();
+        else breaches.push({ day, fromH: t.getHours(), toH: t.getHours() });
+      }
+    }
+    let note = '';
+    if (breaches.length) {
+      note += `<div class="fc-note warn" style="font-size:12px;">🔴 ถ้าไม่เปิด slot เพิ่ม ลูกค้าที่ทักเข้ามาในช่วงต่อไปนี้จะได้คิวช้ากว่า 24 ชม.: ` +
+        breaches.slice(0, 8).map(b => `${slotsFormatDateHeader(b.day)} ${String(b.fromH).padStart(2, '0')}:00–${String(b.toH + 1).padStart(2, '0')}:00`).join(' · ') +
+        (breaches.length > 8 ? ` · และอีก ${breaches.length - 8} ช่วง` : '') + `</div>`;
+    } else {
+      note += `<div class="fc-note" style="font-size:12px;">🟢 จาก slot ที่เปิดไว้ตอนนี้ ใน 7 วันข้างหน้าลูกค้าที่ทักเข้ามา (08:00–22:00) ได้คิวภายใน 24 ชม. ทุกช่วง — แต่ slot จะถูกจองเพิ่มเรื่อย ๆ ให้ดูส่วนที่ 2 ประกอบ</div>`;
+    }
+    const since = slotsKeyOf(new Date(now.getTime() - 7 * 24 * 3600e3));
+    const last7 = SLOTS_24H.filter(r => r.at >= since && +r.at.slice(11, 13) >= 8 && +r.at.slice(11, 13) <= 21);
+    if (last7.length) {
+      const bad = last7.filter(r => r.open24 === 0).length;
+      note += `<div class="fc-note" style="font-size:12px;">ย้อนหลัง 7 วัน (เช็คทุกชั่วโมง 08:00–22:00): หลุดเกณฑ์ 24 ชม. ${bad} จาก ${last7.length} ครั้ง (${(bad / last7.length * 100).toFixed(0)}%)` +
+        (SLOTS_24H.length && SLOTS_24H[0].at > since ? ` · เริ่มเก็บข้อมูล ${SLOTS_24H[0].at.slice(0, 10)}` : '') + `</div>`;
+    }
+    document.getElementById('slotNowNote').innerHTML = note;
+  }
+
+  // Expected bookings per date, by day-of-week × window (avg of the last 6 weeks)
+  function slotsBaseline(today) {
+    const byDate = SLOTS_BY_DATE, sum = {}, cnt = {};
+    SLOTS_DOW_ORDER.forEach(d => { sum[d] = [0, 0, 0]; cnt[d] = 0; });
+    for (let i = SLOTS_BASELINE_DAYS; i >= 1; i--) {
+      const d = slotsAddDaysStr(today, -i), dow = slotsDowOf(d), r = byDate[d];
+      cnt[dow]++;
+      if (r) for (let t = 0; t < 31; t++) sum[dow][slotsWin(t)] += r.booked[t];
+    }
+    const avg = {};
+    SLOTS_DOW_ORDER.forEach(d => { avg[d] = sum[d].map(v => (cnt[d] ? v / cnt[d] : 0)); });
+    return avg;
+  }
+  function slotsMonthDates(m, today) {
+    const [y, mo] = m.split('-').map(Number), n = new Date(y, mo, 0).getDate(), out = [];
+    for (let d = 1; d <= n; d++) { const ds = m + '-' + String(d).padStart(2, '0'); if (ds >= today) out.push(ds); }
+    return out;
+  }
+  function slotsAddMonths(m, k) {
+    const [y, mo] = m.split('-').map(Number), dt = new Date(y, mo - 1 + k, 1);
+    return dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0');
+  }
+
+  // Section 2 — monthly plan: opened vs required (= expected demand ÷ 80%)
+  function slotsRenderPlanning() {
+    if (!SLOTS_ROWS || !SLOTS_ROWS.length) return;
+    const today = slotsTodayStr(), curM = today.slice(0, 7);
+    const months = [curM, slotsAddMonths(curM, 1), slotsAddMonths(curM, 2)];
+    if (!slotPlanMonth || !months.includes(slotPlanMonth)) slotPlanMonth = months[1];
+    const tabs = document.getElementById('slotPlanTabs');
+    tabs.innerHTML = months.map((m, i) => `<button class="reload-btn" data-m="${m}" style="${m === slotPlanMonth ? 'background:var(--accent);color:#fff;border-color:var(--accent);' : ''}">${slotsMonthLabel(m)}${i === 0 ? ' (ที่เหลือของเดือน)' : ''}</button>`).join('');
+    tabs.querySelectorAll('button').forEach(b => b.addEventListener('click', () => { slotPlanMonth = b.dataset.m; slotsRenderPlanning(); }));
+
+    const base = slotsBaseline(today);
+    const dates = slotsMonthDates(slotPlanMonth, today);
+    const cell = {}; SLOTS_DOW_ORDER.forEach(d => { cell[d] = [0, 1, 2].map(() => ({ n: 0, opened: 0, booked: 0, exp: 0 })); });
+    const short = [];
+    let tOpened = 0, tBooked = 0, tExp = 0;
+    dates.forEach(ds => {
+      const dow = slotsDowOf(ds), r = SLOTS_BY_DATE[ds];
+      const op = [0, 0, 0], bk = [0, 0, 0];
+      if (r) for (let t = 0; t < 31; t++) { op[slotsWin(t)] += r.avail[t]; bk[slotsWin(t)] += r.booked[t]; }
+      for (let w = 0; w < 3; w++) {
+        const c = cell[dow][w], exp = Math.max(base[dow][w], bk[w]);
+        c.n++; c.opened += op[w]; c.booked += bk[w]; c.exp += exp;
+        tOpened += op[w]; tBooked += bk[w]; tExp += exp;
+        const need = Math.ceil(exp / SLOTS_TARGET_OCC - 1e-9);
+        if (exp >= 0.5 && op[w] < need) short.push({ ds, dow, w, opened: op[w], booked: bk[w], exp, need });
+      }
+    });
+    const tNeed = tExp / SLOTS_TARGET_OCC, projOcc = tOpened ? tExp / tOpened * 100 : null;
+    const notOpened = tOpened === 0;
+    document.getElementById('slotPlanCards').innerHTML = `
+      <div class="card"><div class="label">Slot ที่เปิดไว้</div><div class="value">${fmtNum(tOpened)}</div><div class="sub2">${dates.length} วัน · จองแล้ว ${fmtNum(tBooked)}</div></div>
+      <div class="card"><div class="label">Demand คาดการณ์</div><div class="value" style="color:var(--accent)">${fmtNum(tExp)}</div><div class="sub2">นัด (ค่าเฉลี่ย 6 สัปดาห์ล่าสุด)</div></div>
+      <div class="card"><div class="label">ควรเปิดอย่างน้อย (≤80%)</div><div class="value">${fmtNum(tNeed)}</div><div class="sub2">${tOpened >= tNeed ? '🟢 เปิดพอแล้ว' : '🔴 ขาดอีก ' + fmtNum(tNeed - tOpened) + ' slot'}</div></div>
+      <div class="card"><div class="label">Occupancy คาดการณ์</div><div class="value" style="color:${projOcc == null ? 'var(--muted)' : projOcc > 100 ? 'var(--bad)' : projOcc > 80 ? '#b45309' : 'var(--good)'}">${projOcc == null ? '—' : projOcc.toFixed(0) + '%'}</div><div class="sub2">demand ÷ slot ที่เปิด</div></div>`;
+
+    let html = '<table class="heat-table"><thead><tr><th class="dow-label">วัน\\ช่วง</th>' + SLOTS_WIN_NAMES.map(n => `<th>${n}</th>`).join('') + '<th>รวม</th></tr></thead><tbody>';
+    const paint = (opened, exp) => {
+      const need = exp / SLOTS_TARGET_OCC;
+      if (exp < 0.05 && opened === 0) return { bg: '#f7f8fb', fg: '#9aa0b4', txt: '–' };
+      const bg = opened < exp ? '#fde2e2' : (opened < need ? '#fef3c7' : '#dcfce7');
+      const fg = opened < exp ? 'var(--bad)' : (opened < need ? '#b45309' : 'var(--good)');
+      return { bg, fg, txt: `${fmtNum(opened)} / ${fmtNum(Math.ceil(need - 1e-9))}` };
+    };
+    SLOTS_DOW_ORDER.forEach(dow => {
+      html += `<tr><td class="dow-label">${SLOTS_DOW_FULL[dow]}</td>`;
+      let o = 0, e = 0;
+      cell[dow].forEach(c => { const p = paint(c.opened, c.exp); o += c.opened; e += c.exp; html += `<td class="heat-cell" style="background:${p.bg};color:${p.fg};min-width:90px" title="${c.n} วัน · จองแล้ว ${c.booked} · demand คาด ${c.exp.toFixed(1)}">${p.txt}</td>`; });
+      const p = paint(o, e);
+      html += `<td class="heat-cell" style="background:${p.bg};color:${p.fg};font-weight:800;min-width:90px">${p.txt}</td></tr>`;
+    });
+    html += '</tbody></table>';
+    document.getElementById('slotPlanTitle').textContent = `เปิดไว้ vs ควรเปิด — ${slotsMonthLabel(slotPlanMonth)}${slotPlanMonth === curM ? ' (ตั้งแต่วันนี้)' : ''}`;
+    document.getElementById('slotPlanMatrix').innerHTML = (notOpened ? `<div class="fc-note warn" style="margin-bottom:8px;">ยังไม่มีการเปิด slot ของเดือนนี้ในระบบ — ตัวเลข "ควรเปิด" ใช้เป็นเป้าตอน CF ตารางได้เลย</div>` : '') + html;
+
+    document.getElementById('slotPlanListTitle').textContent = `วัน-ช่วงเวลาที่ควรเปิด slot เพิ่ม — ${slotsMonthLabel(slotPlanMonth)} (${short.length} รายการ)`;
+    document.getElementById('slotPlanList').innerHTML = short.length ? `
+      <table class="detail-table"><thead><tr><th style="text-align:left">วันที่</th><th style="text-align:left">ช่วง</th><th>เปิดไว้</th><th>จองแล้ว</th><th>demand คาด</th><th>ควรเปิด</th><th>ขาด</th></tr></thead><tbody>
+      ${short.map(s => `<tr><td style="text-align:left">${slotsFormatDateHeader(s.ds)}</td><td style="text-align:left">${SLOTS_WIN_NAMES[s.w]}</td><td>${fmtNum(s.opened)}</td><td>${fmtNum(s.booked)}</td><td>${s.exp.toFixed(1)}</td><td>${s.need}</td><td style="color:var(--bad);font-weight:700">${s.need - s.opened}</td></tr>`).join('')}
+      </tbody></table>` : `<div class="fc-note">🟢 ทุกวันและทุกช่วงเวลาเปิด slot พอตามเป้า occupancy ≤ 80%</div>`;
+  }
+
+  // Section 3 — weekly demand vs supply
+  function slotsRenderTrend() {
+    const today = slotsTodayStr(), base = slotsBaseline(today);
+    const dt = new Date(); dt.setDate(dt.getDate() - ((dt.getDay() + 6) % 7));
+    const thisMon = dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0') + '-' + String(dt.getDate()).padStart(2, '0');
+    const labels = [], cap = [], booked = [], need = [], occ = [];
+    for (let w = -16; w < 8; w++) {
+      const ws = slotsAddDaysStr(thisMon, w * 7);
+      let c = 0, b = 0, dem = 0;
+      for (let i = 0; i < 7; i++) {
+        const d = slotsAddDaysStr(ws, i), r = SLOTS_BY_DATE[d], dow = slotsDowOf(d);
+        let bk = 0;
+        if (r) { c += r.availTotal; bk = r.bookedTotal; }
+        b += bk;
+        dem += d < today ? bk : Math.max(bk, base[dow][0] + base[dow][1] + base[dow][2]);
+      }
+      labels.push(slotsFormatDateHeader(ws).slice(0, 5) + (w === 0 ? ' (นี้)' : ''));
+      cap.push(c); booked.push(b); need.push(Math.round(dem / SLOTS_TARGET_OCC)); occ.push(c ? b / c * 100 : null);
+    }
+    const ctx = document.getElementById('slotTrendChart');
+    if (!ctx || typeof Chart === 'undefined') return;
+    if (slotTrendChartObj) slotTrendChartObj.destroy();
+    slotTrendChartObj = new Chart(ctx, {
+      data: {
+        labels,
+        datasets: [
+          { type: 'bar', label: 'Slot ที่เปิด', data: cap, backgroundColor: '#c7d2fe', order: 3 },
+          { type: 'bar', label: 'Booked', data: booked, backgroundColor: '#4f46e5', order: 2 },
+          { type: 'line', label: 'ควรเปิด (demand ÷ 80%)', data: need, borderColor: '#dc2626', borderDash: [6, 4], pointRadius: 2, fill: false, tension: 0.2, order: 1 }
+        ]
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
+        plugins: { legend: { position: 'bottom' }, tooltip: { callbacks: { afterBody: items => { const i = items[0].dataIndex; return occ[i] != null ? 'Occupancy ' + occ[i].toFixed(0) + '%' : ''; } } } },
+        scales: { x: { stacked: false, grid: { display: false } }, y: { beginAtZero: true } }
+      }
+    });
   }
 
   function createSlotsApp(opts) {
@@ -3041,8 +3343,10 @@
       const msg = document.getElementById('slotsStateMsg');
       try {
         const csv = await opts.fetchCsv();
-        SLOTS_ROWS = parseSlotCSV(csv);
+        SLOTS_ROWS = parseSlotNowCSV(csv);
+        await slotsLoadExtras();
         renderSlotsPage();
+        slotsRenderPlanning();
       } catch (e) {
         msg.textContent = 'โหลดข้อมูล Consult Slot Monitoring ไม่สำเร็จ: ' + e.message;
         msg.classList.add('err');
@@ -3119,9 +3423,11 @@
   // The Consultation Slot sheet is much larger than the Pro/Kids tabs and gviz
   // silently truncates an unranged fetch of it, so this always fetches an
   // explicit wide range wide enough to cover the whole sheet.
-  const SLOTS_SHEET_NAME = 'Consultation Slot Moniroting';
+  // Flat feed written hourly by the Snapshot Engine (Slot_Now → IMPORTRANGE "Slot Now"):
+  // one row per slot_date × timeslot with open / booked / closed counts.
+  const SLOTS_SHEET_NAME = 'Slot Now';
   async function fetchSlotsCsv() {
-    const url = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(SLOTS_SHEET_NAME)}&range=A1:BZ2000&cb=${Date.now()}`;
+    const url = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(SLOTS_SHEET_NAME)}&range=A1:E20000&cb=${Date.now()}`;
     let resp;
     try {
       resp = await fetch(url, { cache: 'no-store' });
