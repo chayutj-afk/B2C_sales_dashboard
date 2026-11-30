@@ -1150,7 +1150,7 @@
         <span><i style="background:#dcfce7"></i>✓ พอ</span>
         <span><i style="background:#fef3c7"></i>ขาดนิดหน่อย (ยังรับนัดได้ แต่เกิน 80%)</span>
         <span><i style="background:#fde2e2"></i>ขาด (ไม่พอรับนัด)</span>
-        <span><i style="background:#f3f4f8"></i>ยังไม่ลงตาราง</span>
+        <span><i style="background:#f3f4f8"></i>ไม่มีข้อมูลจาก n8n</span>
         <span style="color:var(--muted)">คลิกวันเพื่อดูเช้า / บ่าย / เย็น</span>
       </div>
     </div>
@@ -1176,7 +1176,7 @@
     </div>
 
     <div class="footnote">
-      ข้อมูลจาก n8n ผ่าน Snapshot Engine อัปเดตทุกชั่วโมง · benchmark = ค่าเฉลี่ย 8 สัปดาห์ล่าสุด ตามวันในสัปดาห์และช่วงเวลา · ควรเปิดอย่างน้อย = ยอดจองเฉลี่ย ÷ 80% · วันที่ยังไม่มี slot ในระบบ = ยังไม่ลงตาราง (ไม่นับว่าขาด) · คลิกการ์ด ช่อง แท่งกราฟ หรือชื่อ เพื่อดูรายละเอียด · เช้า 10:00–12:40 · บ่าย 13:00–15:40 · เย็น 16:00–20:00
+      ข้อมูลจาก n8n ผ่าน Snapshot Engine อัปเดตทุกชั่วโมง · benchmark = ค่าเฉลี่ย 8 สัปดาห์ล่าสุด ตามวันในสัปดาห์และช่วงเวลา · ควรเปิดอย่างน้อย = ยอดจองเฉลี่ย ÷ 80% · วันที่ n8n ไม่ส่งข้อมูลมาเลย = ไม่มีข้อมูล (ไม่นับว่าขาด) · คลิกการ์ด ช่อง แท่งกราฟ หรือชื่อ เพื่อดูรายละเอียด · เช้า 10:00–12:40 · บ่าย 13:00–15:40 · เย็น 16:00–20:00
     </div>
   </div>
 
@@ -3162,7 +3162,7 @@
   // One date's plan: per window opened / booked / expected / needed, and the day's status
   function slotsDayPlan(ds, base, today) {
     const r = SLOTS_BY_DATE[ds], w = slotsWinOf(r), dow = slotsDowOf(ds);
-    const entered = !!(r && r.availTotal > 0), past = ds < today;
+    const entered = !!r, past = ds < today; // any row from n8n (even all closed) = we know the day
     const win = [0, 1, 2].map(k => {
       const exp = Math.max(base[dow][k].dem, w.bk[k]), need = exp < 0.5 ? 0 : Math.ceil(exp / SLOTS_TARGET_OCC - 1e-9);
       return { op: w.op[k], bk: w.bk[k], exp, need, short: Math.max(0, need - w.op[k]), base: base[dow][k] };
@@ -3210,11 +3210,11 @@
     const today = slotsTodayStr(), curM = today.slice(0, 7);
     const monthTile = (m, label) => {
       const P = slotsPlanCompute(m), n = P.dates.length;
-      if (P.none === n) return tile('m:' + m, label, 'none', 'ยังไม่ลงตาราง', `ยังไม่มี slot ในระบบทั้ง ${n} วัน`);
+      if (P.none === n) return tile('m:' + m, label, 'none', 'ไม่มีข้อมูล', `ยังไม่มีข้อมูลจาก n8n ทั้ง ${n} วัน`);
       const parts = [`พอ ${P.ok} วัน`];
-      if (P.none) parts.push(`ยังไม่ลงตาราง ${P.none} วัน`);
+      if (P.none) parts.push(`ไม่มีข้อมูล ${P.none} วัน`);
       if (P.shortDays) return tile('m:' + m, label, P.bad ? 'bad' : 'warn', `ขาด ${P.shortDays} วัน`, parts.join(' · '));
-      if (P.none) return tile('m:' + m, label, 'warn', 'ลงตารางยังไม่ครบ', parts.join(' · '));
+      if (P.none) return tile('m:' + m, label, 'warn', 'ข้อมูลยังไม่ครบ', parts.join(' · '));
       return tile('m:' + m, label, 'ok', 'เปิดพอทุกวัน', `${n} วัน`);
     };
     const wrap = document.getElementById('slotStatusCards');
@@ -3231,16 +3231,20 @@
       document.getElementById('slotPlanTabs').scrollIntoView({ behavior: 'smooth', block: 'start' });
     }));
 
-    const breach = new Set();
+    const breach = new Set(), noData = new Set();
     for (let h = 0; h < 7 * 24; h++) {
       const t = new Date(now.getTime() + h * 3600e3);
       if (t.getHours() < 8 || t.getHours() > 21) continue;
       const tk = slotsKeyOf(t), nxt = opens.find(o => o.k > tk);
-      if (!nxt || (slotsDateOfKey(nxt.k) - t) / 3600e3 > 24) breach.add(tk.slice(0, 10));
+      if (nxt && (slotsDateOfKey(nxt.k) - t) / 3600e3 <= 24) continue;
+      const d0 = tk.slice(0, 10), d1 = slotsKeyOf(new Date(t.getTime() + 24 * 3600e3)).slice(0, 10);
+      if (!SLOTS_BY_DATE[d0] || !SLOTS_BY_DATE[d1]) { noData.add(!SLOTS_BY_DATE[d0] ? d0 : d1); continue; }
+      breach.add(d0);
     }
-    const days = Array.from(breach).sort();
-    document.getElementById('slotNowNote').innerHTML = days.length
-      ? `<div class="fc-note warn" style="font-size:12px;margin-top:6px;">⚠️ 7 วันข้างหน้า มีวันที่ลูกค้าทักมาแล้วจะได้คิวช้ากว่า 24 ชม.: ${days.map(d => slotsFormatDateHeader(d)).join(' · ')}</div>` : '';
+    const days = Array.from(breach).sort(), gaps = Array.from(noData).sort();
+    document.getElementById('slotNowNote').innerHTML =
+      (days.length ? `<div class="fc-note warn" style="font-size:12px;margin-top:6px;">⚠️ 7 วันข้างหน้า มีวันที่ลูกค้าทักมาแล้วจะได้คิวช้ากว่า 24 ชม.: ${days.map(d => slotsFormatDateHeader(d)).join(' · ')}</div>` : '') +
+      (gaps.length ? `<div class="fc-note" style="font-size:12px;margin-top:4px;">ℹ️ ไม่มีข้อมูลจาก n8n (เช็คไม่ได้): ${gaps.map(d => slotsFormatDateHeader(d)).join(' · ')}</div>` : '');
   }
   // Drill-down: open slots in the next 48 hours, per date × time
   function slotsOpen48h() {
@@ -3273,7 +3277,7 @@
       ok: { bg: '#dcfce7', fg: '#166534', txt: () => '✓ พอ' },
       warn: { bg: '#fef3c7', fg: '#92400e', txt: d => `ขาด ${d.short}` },
       bad: { bg: '#fde2e2', fg: '#991b1b', txt: d => `ขาด ${d.short}` },
-      none: { bg: '#f3f4f8', fg: '#8a90a6', txt: () => 'ยังไม่ลง' },
+      none: { bg: '#f3f4f8', fg: '#8a90a6', txt: () => 'ไม่มีข้อมูล' },
       past: { bg: '#fafbfc', fg: '#a3a8ba', txt: d => (d.opT ? `จอง ${Math.round(d.bkT / d.opT * 100)}%` : '–') }
     };
     let html = '<div class="slot-cal">' + ['จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส', 'อา'].map(h => `<div class="h">${h}</div>`).join('');
@@ -3287,7 +3291,7 @@
     }
     html += '</div>';
     document.getElementById('slotPlanTitle').textContent =
-      `${slotsMonthLabel(slotPlanMonth)} — พอ ${cnt.ok} วัน · ขาด ${cnt.warn + cnt.bad} วัน · ยังไม่ลงตาราง ${cnt.none} วัน`;
+      `${slotsMonthLabel(slotPlanMonth)} — พอ ${cnt.ok} วัน · ขาด ${cnt.warn + cnt.bad} วัน · ไม่มีข้อมูลจาก n8n ${cnt.none} วัน`;
     const mount = document.getElementById('slotPlanMatrix');
     mount.innerHTML = html;
     mount.querySelectorAll('[data-ds]').forEach(el => el.addEventListener('click', () => slotsOpenDay(el.dataset.ds)));
@@ -3298,7 +3302,7 @@
     const rows = P.win.map((x, k) => {
       let st;
       if (P.past) st = x.op ? `จอง ${Math.round(x.bk / x.op * 100)}%` : '–';
-      else if (!P.entered) st = '<span style="color:#8a90a6">ยังไม่ลงตาราง</span>';
+      else if (!P.entered) st = '<span style="color:#8a90a6">ไม่มีข้อมูล</span>';
       else if (x.need === 0) st = '<span style="color:var(--muted)">ไม่ค่อยมีคนจอง</span>';
       else st = x.short === 0 ? '<span style="color:var(--good);font-weight:700">✓ พอ</span>'
         : `<span style="color:${x.op < x.exp ? 'var(--bad)' : '#b45309'};font-weight:700">ขาด ${x.short} slot</span>`;
@@ -3317,7 +3321,7 @@
       slotsLine = `<div style="margin-top:12px;font-size:12px;font-weight:600">แต่ละช่วงเวลา (ว่าง/เปิด)</div><div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:6px">${chips.join('')}</div>`;
     }
     const head = P.past ? `ผ่านไปแล้ว · จอง ${P.bkT} จาก ${P.opT} slot`
-      : !P.entered ? 'ยังไม่มี slot ในระบบ · ตัวเลข "ควรเปิด" ใช้เป็นเป้าได้'
+      : !P.entered ? 'ไม่มีข้อมูลวันนี้จาก n8n (อาจเปิดใน ERP แล้วแต่ n8n ยังไม่ดึงมา) · ตัวเลข "ควรเปิด" ใช้เป็นเป้าได้'
       : P.short ? `ขาดรวม ${P.short} slot · เปิด ${P.opT} · จองแล้ว ${P.bkT}` : `เปิดพอ · เปิด ${P.opT} · จองแล้ว ${P.bkT}`;
     slotsOpenModal(slotsFormatDateHeader(ds), head,
       `<table class="detail-table"><thead><tr><th style="text-align:left">ช่วง</th><th>เปิดไว้</th><th>จองแล้ว</th><th>ควรเปิด</th><th style="text-align:left">สถานะ</th><th></th></tr></thead><tbody>${rows}</tbody></table>
