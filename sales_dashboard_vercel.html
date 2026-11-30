@@ -1143,7 +1143,8 @@
         <span><i style="background:#dcfce7"></i>✓ เปิดพอ</span>
         <span><i style="background:#fef3c7"></i>−N ขาด N slot จากเป้า 80% (ยังรับ demand ได้)</span>
         <span><i style="background:#fde2e2"></i>−N ขาด N slot (ไม่พอ demand)</span>
-        <span style="color:var(--muted)">ชี้ที่ช่องเพื่อดูตัวเลข</span>
+        <span><i style="background:#f3f4f8"></i>ยังไม่ลงตาราง</span>
+        <span style="color:var(--muted)">คลิกช่องเพื่อดูรายวัน</span>
       </div>
       <details class="slot-details" id="slotPlanListWrap">
         <summary id="slotPlanListTitle">วันที่ต้องเปิดเพิ่ม</summary>
@@ -1172,7 +1173,7 @@
     </div>
 
     <div class="footnote">
-      ข้อมูลจาก n8n ผ่าน Snapshot Engine อัปเดตทุกชั่วโมง · demand คาดการณ์ = ค่าเฉลี่ยยอดจอง 6 สัปดาห์ล่าสุด ตามวันในสัปดาห์และช่วงเวลา · ควรเปิด = demand ÷ 80% · เช้า 10:00–12:40 · บ่าย 13:00–15:40 · เย็น 16:00–20:00
+      ข้อมูลจาก n8n ผ่าน Snapshot Engine อัปเดตทุกชั่วโมง · benchmark = ค่าเฉลี่ย 8 สัปดาห์ล่าสุด ตามวันในสัปดาห์และช่วงเวลา · ควรเปิดอย่างน้อย = ยอดจองเฉลี่ย ÷ 80% · วันที่ยังไม่มี slot ในระบบ = ยังไม่ลงตาราง (ไม่นับว่าขาด) · คลิกการ์ด ช่อง แท่งกราฟ หรือชื่อ เพื่อดูรายละเอียด · เช้า 10:00–12:40 · บ่าย 13:00–15:40 · เย็น 16:00–20:00
     </div>
   </div>
 
@@ -3033,7 +3034,7 @@
 
   // ---------- Demand vs Supply (sections 1-3) ----------
   const SLOTS_TARGET_OCC = 0.8;          // plan so expected occupancy ≤ 80%
-  const SLOTS_BASELINE_DAYS = 42;        // demand baseline = last 6 weeks
+  const SLOTS_BASELINE_DAYS = 56;        // benchmark = last 8 weeks
   const SLOTS_WIN_NAMES = ['เช้า', 'บ่าย', 'เย็น'];
   const slotsWin = i => (i <= 8 ? 0 : (i <= 17 ? 1 : 2));
   let SLOTS_24H = [], SLOTS_META = {}, SLOTS_ED = [], slotPlanMonth = null, slotTrendChartObj = null, slotEdPeriod = 'cur';
@@ -3115,68 +3116,35 @@
     el.innerHTML = msg ? `<div class="fc-note warn" style="font-size:13px;padding:10px 12px;border:1px solid #fcd34d;background:#fffbeb;border-radius:10px;margin-bottom:6px;">${msg}</div>` : '';
   }
 
-  // Status strip — 24h rule now + is each month opened enough (cards only, details live below)
-  function slotsNextOpen() {
-    const now = new Date(), nowK = slotsKeyOf(now), opens = [];
-    SLOTS_ROWS.forEach(r => {
-      for (let i = 0; i < 31; i++) {
-        if (r.avail[i] - r.booked[i] <= 0) continue;
-        const k = r.date + ' ' + SLOTS_TIMES[i];
-        if (k > nowK) opens.push({ k, i, dow: r.dow });
-      }
-    });
-    opens.sort((a, b) => (a.k < b.k ? -1 : 1));
-    return { now, opens };
+  // ---------- shared helpers ----------
+  function slotsOpenModal(title, sub, bodyHtml) {
+    document.getElementById('slotModalTitle').textContent = title;
+    document.getElementById('slotModalSub').textContent = sub || '';
+    document.getElementById('slotModalBody').innerHTML = bodyHtml;
+    document.getElementById('slotModalOverlay').classList.add('show');
   }
-  function slotsRenderStatus() {
-    const { now, opens } = slotsNextOpen();
-    const first = opens[0], hrs = first ? (slotsDateOfKey(first.k) - now) / 3600e3 : Infinity, ok24 = hrs <= 24;
-    const tile = (label, okState, value, sub) => {
-      const col = okState === 'ok' ? 'var(--good)' : okState === 'warn' ? '#b45309' : 'var(--bad)';
-      const icon = okState === 'ok' ? '✓' : okState === 'warn' ? '!' : '✕';
-      return `<div class="card slot-tile" style="border-top:3px solid ${col}"><div class="label">${label}</div>
-        <div class="value" style="color:${col}">${icon} ${value}</div><div class="sub2">${sub}</div></div>`;
-    };
-    const today = slotsTodayStr(), curM = today.slice(0, 7);
-    const monthTile = (m, label) => {
-      const P = slotsPlanCompute(m);
-      if (!P.opened) return tile(label, 'bad', 'ยังไม่เปิด', `ควรเปิด ~${fmtNum(P.need)} slot`);
-      const gap = Math.ceil(P.need - P.opened);
-      const st = gap <= 0 ? 'ok' : (P.opened >= P.exp ? 'warn' : 'bad');
-      return tile(label, st, gap <= 0 ? 'เปิดพอ' : `ขาด ${fmtNum(gap)} slot`, `occupancy คาด ${Math.round(P.exp / P.opened * 100)}%`);
-    };
-    document.getElementById('slotStatusCards').innerHTML =
-      tile('ลูกค้าได้คิวภายใน 24 ชม.', ok24 ? 'ok' : 'bad', ok24 ? 'ได้' : 'ไม่ได้',
-        first ? `คิวว่างเร็วสุด ${slotsFmtKey(first.k)} (${slotsRelTxt(hrs)})` : 'ไม่มี slot ว่างข้างหน้า') +
-      monthTile(curM, `${slotsMonthLabel(curM)} (ที่เหลือ)`) +
-      monthTile(slotsAddMonths(curM, 1), slotsMonthLabel(slotsAddMonths(curM, 1))) +
-      monthTile(slotsAddMonths(curM, 2), slotsMonthLabel(slotsAddMonths(curM, 2)));
-
-    // one compact line only when something needs attention in the next 7 days
-    let breachDays = new Set();
-    for (let h = 0; h < 7 * 24; h++) {
-      const t = new Date(now.getTime() + h * 3600e3);
-      if (t.getHours() < 8 || t.getHours() > 21) continue;
-      const tk = slotsKeyOf(t), nxt = opens.find(o => o.k > tk);
-      if (!nxt || (slotsDateOfKey(nxt.k) - t) / 3600e3 > 24) breachDays.add(tk.slice(0, 10));
-    }
-    const days = Array.from(breachDays).sort();
-    document.getElementById('slotNowNote').innerHTML = days.length
-      ? `<div class="fc-note warn" style="font-size:12px;margin-top:6px;">⚠️ 7 วันข้างหน้า มีวันที่ลูกค้าทักมาแล้วจะได้คิวช้ากว่า 24 ชม.: ${days.map(d => slotsFormatDateHeader(d)).join(' · ')}</div>` : '';
+  function slotsWinOf(r) { // per-window totals of one date row
+    const op = [0, 0, 0], bk = [0, 0, 0];
+    if (r) for (let t = 0; t < 31; t++) { op[slotsWin(t)] += r.avail[t]; bk[slotsWin(t)] += r.booked[t]; }
+    return { op, bk };
   }
+  const slotsPct = (b, c) => (c ? Math.round(b / c * 100) + '%' : '–');
 
-  // Expected bookings per date, by day-of-week × window (avg of the last 6 weeks)
+  // Benchmark from the last 8 weeks, per day-of-week × window:
+  //   dem = avg bookings per calendar date, cap = avg slots opened per date, occ = booked ÷ opened
   function slotsBaseline(today) {
-    const byDate = SLOTS_BY_DATE, sum = {}, cnt = {};
-    SLOTS_DOW_ORDER.forEach(d => { sum[d] = [0, 0, 0]; cnt[d] = 0; });
+    const sum = {}, cap = {}, cnt = {};
+    SLOTS_DOW_ORDER.forEach(d => { sum[d] = [0, 0, 0]; cap[d] = [0, 0, 0]; cnt[d] = 0; });
     for (let i = SLOTS_BASELINE_DAYS; i >= 1; i--) {
-      const d = slotsAddDaysStr(today, -i), dow = slotsDowOf(d), r = byDate[d];
+      const d = slotsAddDaysStr(today, -i), dow = slotsDowOf(d), w = slotsWinOf(SLOTS_BY_DATE[d]);
       cnt[dow]++;
-      if (r) for (let t = 0; t < 31; t++) sum[dow][slotsWin(t)] += r.booked[t];
+      for (let k = 0; k < 3; k++) { sum[dow][k] += w.bk[k]; cap[dow][k] += w.op[k]; }
     }
-    const avg = {};
-    SLOTS_DOW_ORDER.forEach(d => { avg[d] = sum[d].map(v => (cnt[d] ? v / cnt[d] : 0)); });
-    return avg;
+    const out = {};
+    SLOTS_DOW_ORDER.forEach(d => {
+      out[d] = [0, 1, 2].map(k => ({ dem: cnt[d] ? sum[d][k] / cnt[d] : 0, cap: cnt[d] ? cap[d][k] / cnt[d] : 0, occ: cap[d][k] ? sum[d][k] / cap[d][k] : null }));
+    });
+    return out;
   }
   function slotsMonthDates(m, today) {
     const [y, mo] = m.split('-').map(Number), n = new Date(y, mo, 0).getDate(), out = [];
@@ -3188,27 +3156,96 @@
     return dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0');
   }
 
-  // Monthly plan numbers (shared by the status cards and the matrix)
+  // Monthly plan. A date with no slot at all in the system = "not scheduled yet" (grey), never a shortage.
   function slotsPlanCompute(m) {
     const today = slotsTodayStr(), base = slotsBaseline(today), dates = slotsMonthDates(m, today);
-    const cell = {}; SLOTS_DOW_ORDER.forEach(d => { cell[d] = [0, 1, 2].map(() => ({ n: 0, opened: 0, booked: 0, exp: 0 })); });
-    const short = [];
-    let opened = 0, booked = 0, exp = 0;
+    const cell = {}; SLOTS_DOW_ORDER.forEach(d => { cell[d] = [0, 1, 2].map(() => ({ n: 0, sched: 0, opened: 0, booked: 0, exp: 0, rows: [] })); });
+    let opened = 0, booked = 0, exp = 0, sched = 0;
     dates.forEach(ds => {
-      const dow = slotsDowOf(ds), r = SLOTS_BY_DATE[ds], op = [0, 0, 0], bk = [0, 0, 0];
-      if (r) for (let t = 0; t < 31; t++) { op[slotsWin(t)] += r.avail[t]; bk[slotsWin(t)] += r.booked[t]; }
-      for (let w = 0; w < 3; w++) {
-        const c = cell[dow][w], e = Math.max(base[dow][w], bk[w]);
-        c.n++; c.opened += op[w]; c.booked += bk[w]; c.exp += e;
-        opened += op[w]; booked += bk[w]; exp += e;
-        const need = Math.ceil(e / SLOTS_TARGET_OCC - 1e-9);
-        if (e >= 0.5 && op[w] < need) short.push({ ds, w, opened: op[w], need });
+      const dow = slotsDowOf(ds), r = SLOTS_BY_DATE[ds], w = slotsWinOf(r), entered = !!(r && r.availTotal > 0);
+      if (entered) sched++;
+      for (let k = 0; k < 3; k++) {
+        const c = cell[dow][k], e = Math.max(base[dow][k].dem, w.bk[k]);
+        c.n++;
+        c.rows.push({ ds, entered, opened: w.op[k], booked: w.bk[k], exp: e, need: Math.ceil(e / SLOTS_TARGET_OCC - 1e-9) });
+        if (!entered) continue;
+        c.sched++; c.opened += w.op[k]; c.booked += w.bk[k]; c.exp += e;
+        opened += w.op[k]; booked += w.bk[k]; exp += e;
       }
     });
-    return { dates, cell, short, opened, booked, exp, need: exp / SLOTS_TARGET_OCC };
+    return { dates, cell, base, opened, booked, exp, sched, need: exp / SLOTS_TARGET_OCC };
   }
 
-  // Section 1 — monthly plan as a colour matrix (numbers only on hover / in the list)
+  // Status strip — 24h rule now + is each month opened enough
+  function slotsNextOpen() {
+    const now = new Date(), nowK = slotsKeyOf(now), opens = [];
+    SLOTS_ROWS.forEach(r => {
+      for (let i = 0; i < 31; i++) {
+        const open = r.avail[i] - r.booked[i];
+        if (open <= 0) continue;
+        const k = r.date + ' ' + SLOTS_TIMES[i];
+        if (k > nowK) opens.push({ k, i, dow: r.dow, open, cap: r.avail[i] });
+      }
+    });
+    opens.sort((a, b) => (a.k < b.k ? -1 : 1));
+    return { now, opens };
+  }
+  function slotsRenderStatus() {
+    const { now, opens } = slotsNextOpen();
+    const first = opens[0], hrs = first ? (slotsDateOfKey(first.k) - now) / 3600e3 : Infinity, ok24 = hrs <= 24;
+    const COL = { ok: 'var(--good)', warn: '#b45309', bad: 'var(--bad)', none: 'var(--muted)' };
+    const ICON = { ok: '✓', warn: '!', bad: '✕', none: '·' };
+    const tile = (id, label, st, value, sub) => `<div class="card slot-tile" data-tile="${id}" style="border-top:3px solid ${COL[st]};cursor:pointer" title="คลิกเพื่อดูรายละเอียด">
+        <div class="label">${label}</div><div class="value" style="color:${COL[st]}">${ICON[st]} ${value}</div><div class="sub2">${sub}</div></div>`;
+    const today = slotsTodayStr(), curM = today.slice(0, 7);
+    const monthTile = (m, label) => {
+      const P = slotsPlanCompute(m);
+      if (!P.sched) return tile('m:' + m, label, 'none', 'ยังไม่ลงตาราง', `ยังไม่มี slot ในระบบ · ต้องเปิดอย่างน้อย ~${fmtNum(Object.values(P.cell).reduce((s, c) => s + c.reduce((t, x) => t + x.rows.reduce((u, r) => u + r.exp, 0), 0), 0) / SLOTS_TARGET_OCC)} slot`);
+      const gap = Math.ceil(P.need - P.opened);
+      const st = gap <= 0 ? 'ok' : (P.opened >= P.exp ? 'warn' : 'bad');
+      return tile('m:' + m, label, st, gap <= 0 ? 'เปิดพอ' : `ขาด ${fmtNum(gap)} slot`, `ลงตารางแล้ว ${P.sched}/${P.dates.length} วัน · occupancy คาด ${slotsPct(P.exp, P.opened)}`);
+    };
+    const wrap = document.getElementById('slotStatusCards');
+    wrap.innerHTML =
+      tile('24h', 'ลูกค้าได้คิวภายใน 24 ชม.', ok24 ? 'ok' : 'bad', ok24 ? 'ได้' : 'ไม่ได้',
+        first ? `คิวว่างเร็วสุด ${slotsFmtKey(first.k)} (${slotsRelTxt(hrs)})` : 'ไม่มี slot ว่างข้างหน้า') +
+      monthTile(curM, `${slotsMonthLabel(curM)} (ที่เหลือ)`) +
+      monthTile(slotsAddMonths(curM, 1), slotsMonthLabel(slotsAddMonths(curM, 1))) +
+      monthTile(slotsAddMonths(curM, 2), slotsMonthLabel(slotsAddMonths(curM, 2)));
+    wrap.querySelectorAll('[data-tile]').forEach(el => el.addEventListener('click', () => {
+      const id = el.dataset.tile;
+      if (id === '24h') return slotsOpen48h();
+      slotPlanMonth = id.slice(2); slotsRenderPlanning();
+      document.getElementById('slotPlanTabs').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }));
+
+    // one compact line only when something needs attention in the next 7 days
+    const breach = new Set();
+    for (let h = 0; h < 7 * 24; h++) {
+      const t = new Date(now.getTime() + h * 3600e3);
+      if (t.getHours() < 8 || t.getHours() > 21) continue;
+      const tk = slotsKeyOf(t), nxt = opens.find(o => o.k > tk);
+      if (!nxt || (slotsDateOfKey(nxt.k) - t) / 3600e3 > 24) breach.add(tk.slice(0, 10));
+    }
+    const days = Array.from(breach).sort();
+    document.getElementById('slotNowNote').innerHTML = days.length
+      ? `<div class="fc-note warn" style="font-size:12px;margin-top:6px;">⚠️ 7 วันข้างหน้า มีวันที่ลูกค้าทักมาแล้วจะได้คิวช้ากว่า 24 ชม.: ${days.map(d => slotsFormatDateHeader(d)).join(' · ')}</div>` : '';
+  }
+  // Drill-down: open slots in the next 48 hours, per date × time
+  function slotsOpen48h() {
+    const { now, opens } = slotsNextOpen();
+    const lim = slotsKeyOf(new Date(now.getTime() + 48 * 3600e3));
+    const list = opens.filter(o => o.k <= lim);
+    const byDay = {};
+    list.forEach(o => { const d = o.k.slice(0, 10); (byDay[d] = byDay[d] || []).push(o); });
+    const body = Object.keys(byDay).length ? Object.keys(byDay).sort().map(d => `
+      <div style="margin:8px 0 4px;font-weight:700;font-size:13px">${slotsFormatDateHeader(d)} <span style="color:var(--muted);font-weight:400">· ว่าง ${byDay[d].reduce((s, o) => s + o.open, 0)} slot</span></div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px">${byDay[d].map(o => `<span style="background:#dcfce7;color:#166534;border-radius:6px;padding:3px 8px;font-size:12px">${o.k.slice(11)} <b>×${o.open}</b></span>`).join('')}</div>`).join('')
+      : '<div class="fc-note warn">ไม่มี slot ว่างใน 48 ชม.ข้างหน้า</div>';
+    slotsOpenModal('Slot ว่างใน 48 ชม.ข้างหน้า', `ทั้งหมด ${list.reduce((s, o) => s + o.open, 0)} slot · ×N = จำนวน EdCon ที่ว่างในเวลานั้น`, body);
+  }
+
+  // Section 1 — monthly plan as a colour matrix; click a cell for the dates behind it
   function slotsRenderPlanning() {
     if (!SLOTS_ROWS || !SLOTS_ROWS.length) return;
     const today = slotsTodayStr(), curM = today.slice(0, 7);
@@ -3219,36 +3256,64 @@
     tabs.querySelectorAll('button').forEach(b => b.addEventListener('click', () => { slotPlanMonth = b.dataset.m; slotsRenderPlanning(); }));
 
     const P = slotsPlanCompute(slotPlanMonth);
-    const paint = (opened, exp, n, booked) => {
-      const need = Math.ceil(exp / SLOTS_TARGET_OCC - 1e-9), gap = need - opened;
-      const tip = `เปิด ${opened} · ควรเปิด ${need} · demand คาด ${exp.toFixed(0)} · จองแล้ว ${booked} (${n} วัน)`;
-      if (exp < 0.5 && opened === 0) return `<div class="c" style="background:#f3f4f8;color:#a3a8ba" title="ไม่มี demand และไม่ได้เปิด">–</div>`;
-      if (gap <= 0) return `<div class="c" style="background:#dcfce7;color:#166534" title="${tip}">✓</div>`;
-      const red = opened < exp;
-      return `<div class="c" style="background:${red ? '#fde2e2' : '#fef3c7'};color:${red ? '#991b1b' : '#92400e'}" title="${tip}">−${gap}</div>`;
+    const paint = (c, dow, k) => {
+      const attrs = `data-dow="${dow}" data-w="${k}" style="cursor:pointer;`;
+      if (c.n === 0) return `<div class="c" style="background:#f3f4f8;color:#a3a8ba">–</div>`;
+      if (!c.sched) return `<div class="c" ${attrs}background:#f3f4f8;color:#9aa0b4;font-weight:600;font-size:11px" title="ยังไม่มี slot ในระบบ">ยังไม่ลง</div>`;
+      const need = Math.ceil(c.exp / SLOTS_TARGET_OCC - 1e-9), gap = need - c.opened;
+      const part = c.sched < c.n ? `<span style="font-size:10px;font-weight:500;opacity:.7"> (${c.sched}/${c.n} วัน)</span>` : '';
+      const tip = `เปิด ${c.opened} · ควรเปิด ${need} · demand คาด ${c.exp.toFixed(0)} · คลิกดูรายวัน`;
+      if (c.exp < 0.5 && c.opened === 0) return `<div class="c" ${attrs}background:#f3f4f8;color:#a3a8ba" title="ไม่มี demand">–</div>`;
+      if (gap <= 0) return `<div class="c" ${attrs}background:#dcfce7;color:#166534" title="${tip}">✓${part}</div>`;
+      const red = c.opened < c.exp;
+      return `<div class="c" ${attrs}background:${red ? '#fde2e2' : '#fef3c7'};color:${red ? '#991b1b' : '#92400e'}" title="${tip}">−${gap}${part}</div>`;
     };
     let html = '<div class="slot-matrix"><div></div>' + SLOTS_WIN_NAMES.map(n => `<div class="h">${n}</div>`).join('');
     SLOTS_DOW_ORDER.forEach(dow => {
       html += `<div class="r">${SLOTS_DOW_FULL[dow].replace('วัน', '')}</div>`;
-      P.cell[dow].forEach(c => { html += paint(c.opened, c.exp, c.n, c.booked); });
+      P.cell[dow].forEach((c, k) => { html += paint(c, dow, k); });
     });
     html += '</div>';
-    document.getElementById('slotPlanTitle').textContent = `${slotsMonthLabel(slotPlanMonth)}${slotPlanMonth === curM ? ' (ตั้งแต่วันนี้)' : ''} — วันของสัปดาห์ × ช่วงเวลา`;
-    document.getElementById('slotPlanMatrix').innerHTML = (P.opened ? '' : `<div class="fc-note warn" style="margin-bottom:8px;">ยังไม่เปิด slot เดือนนี้ — ใช้ตัวเลขในช่องเป็นเป้าตอน CF ตาราง</div>`) + html;
+    document.getElementById('slotPlanTitle').textContent = `${slotsMonthLabel(slotPlanMonth)}${slotPlanMonth === curM ? ' (ตั้งแต่วันนี้)' : ''} — ลงตารางแล้ว ${P.sched}/${P.dates.length} วัน`;
+    const mount = document.getElementById('slotPlanMatrix');
+    mount.innerHTML = (P.sched ? '' : `<div class="fc-note" style="margin-bottom:8px;">ยังไม่มี slot ของเดือนนี้ในระบบ — คลิกช่องเพื่อดูว่าแต่ละวันควรเปิดกี่ slot</div>`) + html;
+    mount.querySelectorAll('[data-dow]').forEach(el => el.addEventListener('click', () => slotsOpenCell(P, el.dataset.dow, +el.dataset.w)));
 
-    document.getElementById('slotPlanListTitle').textContent = P.short.length ? `ดูวันที่ต้องเปิดเพิ่ม (${P.short.length} รายการ)` : 'ทุกวันเปิดพอแล้ว ✓';
-    document.getElementById('slotPlanList').innerHTML = P.short.length ? `
+    // collapsed list: entered dates that are short of the 80% target
+    const short = [];
+    SLOTS_DOW_ORDER.forEach(d => P.cell[d].forEach((c, k) => c.rows.forEach(r => { if (r.entered && r.exp >= 0.5 && r.opened < r.need) short.push({ ...r, w: k }); })));
+    short.sort((a, b) => (a.ds < b.ds ? -1 : a.ds > b.ds ? 1 : a.w - b.w));
+    document.getElementById('slotPlanListTitle').textContent = short.length ? `ดูวันที่ต้องเปิดเพิ่ม (${short.length} รายการ)` : (P.sched ? 'วันที่ลงตารางแล้วเปิดพอทุกวัน ✓' : 'ยังไม่มีวันที่ลงตาราง');
+    document.getElementById('slotPlanList').innerHTML = short.length ? `
       <table class="detail-table"><thead><tr><th style="text-align:left">วันที่</th><th style="text-align:left">ช่วง</th><th>เปิดไว้</th><th>ควรเปิด</th><th>ขาด</th></tr></thead><tbody>
-      ${P.short.map(s => `<tr><td style="text-align:left">${slotsFormatDateHeader(s.ds)}</td><td style="text-align:left">${SLOTS_WIN_NAMES[s.w]}</td><td>${s.opened}</td><td>${s.need}</td><td style="color:var(--bad);font-weight:700">${s.need - s.opened}</td></tr>`).join('')}
+      ${short.map(s => `<tr><td style="text-align:left">${slotsFormatDateHeader(s.ds)}</td><td style="text-align:left">${SLOTS_WIN_NAMES[s.w]}</td><td>${s.opened}</td><td>${s.need}</td><td style="color:var(--bad);font-weight:700">${s.need - s.opened}</td></tr>`).join('')}
       </tbody></table>` : '';
   }
+  // Drill-down: one matrix cell → its dates + the 8-week benchmark for that day/window
+  function slotsOpenCell(P, dow, k) {
+    const c = P.cell[dow][k], b = P.base[dow][k], need1 = Math.ceil(b.dem / SLOTS_TARGET_OCC - 1e-9);
+    const rows = c.rows.map(r => {
+      const st = !r.entered ? '<span style="color:#9aa0b4">ยังไม่ลงตาราง</span>'
+        : r.opened >= r.need ? '<span style="color:var(--good);font-weight:700">✓ พอ</span>'
+        : `<span style="color:${r.opened < r.exp ? 'var(--bad)' : '#b45309'};font-weight:700">ขาด ${r.need - r.opened}</span>`;
+      return `<tr><td style="text-align:left">${slotsFormatDateHeader(r.ds)}</td><td>${r.entered ? r.opened : '–'}</td><td>${r.entered ? r.booked : '–'}</td><td>${r.need}</td><td style="text-align:left">${st}</td></tr>`;
+    }).join('');
+    const body = `
+      <div class="fc-note" style="font-size:12px;margin-bottom:10px">
+        Benchmark 8 สัปดาห์ล่าสุด (${SLOTS_DOW_FULL[dow]} ${SLOTS_WIN_NAMES[k]}): จองเฉลี่ย <b>${b.dem.toFixed(1)}</b> นัด/วัน ·
+        เคยเปิดเฉลี่ย <b>${b.cap.toFixed(1)}</b> slot/วัน · occupancy <b>${b.occ == null ? '–' : Math.round(b.occ * 100) + '%'}</b> ·
+        ควรเปิดอย่างน้อย <b>${need1}</b> slot/วัน (จองเฉลี่ย ÷ 80%)
+      </div>
+      <table class="detail-table"><thead><tr><th style="text-align:left">วันที่</th><th>เปิดไว้</th><th>จองแล้ว</th><th>ควรเปิด</th><th style="text-align:left">สถานะ</th></tr></thead><tbody>${rows}</tbody></table>`;
+    slotsOpenModal(`${SLOTS_DOW_FULL[dow]} · ${SLOTS_WIN_NAMES[k]} — ${slotsMonthLabel(slotPlanMonth)}`, `เปิด ${c.opened} · ควรเปิด ${Math.ceil(c.exp / SLOTS_TARGET_OCC - 1e-9)} (เฉพาะ ${c.sched}/${c.n} วันที่ลงตารางแล้ว)`, body);
+  }
 
-  // Section 2 — weekly demand vs supply
+  // Section 2 — weekly demand vs supply; click a week for its days
   function slotsRenderTrend() {
     const today = slotsTodayStr(), base = slotsBaseline(today);
     const dt = new Date(); dt.setDate(dt.getDate() - ((dt.getDay() + 6) % 7));
     const thisMon = dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0') + '-' + String(dt.getDate()).padStart(2, '0');
-    const labels = [], cap = [], booked = [], need = [], occ = [];
+    const labels = [], starts = [], cap = [], booked = [], need = [], occ = [];
     for (let w = -12; w < 8; w++) {
       const ws = slotsAddDaysStr(thisMon, w * 7);
       let c = 0, b = 0, dem = 0;
@@ -3257,8 +3322,9 @@
         let bk = 0;
         if (r) { c += r.availTotal; bk = r.bookedTotal; }
         b += bk;
-        dem += d < today ? bk : Math.max(bk, base[dow][0] + base[dow][1] + base[dow][2]);
+        dem += d < today ? bk : Math.max(bk, base[dow][0].dem + base[dow][1].dem + base[dow][2].dem);
       }
+      starts.push(ws);
       labels.push(slotsFormatDateHeader(ws).slice(0, 5) + (w === 0 ? ' ◀' : ''));
       cap.push(c); booked.push(b); need.push(Math.round(dem / SLOTS_TARGET_OCC)); occ.push(c ? b / c * 100 : null);
     }
@@ -3269,18 +3335,35 @@
       data: {
         labels,
         datasets: [
-          { type: 'line', label: 'ควรเปิด (demand ÷ 80%)', data: need, borderColor: '#dc2626', borderWidth: 2, borderDash: [6, 4], pointRadius: 0, pointHitRadius: 8, fill: false, tension: 0.25, order: 1 },
+          { type: 'line', label: 'ควรเปิดอย่างน้อย (demand ÷ 80%)', data: need, borderColor: '#dc2626', borderWidth: 2, borderDash: [6, 4], pointRadius: 0, pointHitRadius: 8, fill: false, tension: 0.25, order: 1 },
           { type: 'bar', label: 'จองแล้ว', data: booked, backgroundColor: '#4f46e5', borderRadius: 4, grouped: false, barPercentage: 0.6, order: 2 },
           { type: 'bar', label: 'Slot ที่เปิด', data: cap, backgroundColor: '#c7d2fe', borderRadius: 4, grouped: false, barPercentage: 0.6, order: 3 }
         ]
       },
       options: {
         responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
+        onClick: (evt, els) => { if (els && els.length) slotsOpenWeek(starts[els[0].index]); },
+        onHover: (evt, els) => { evt.native && (evt.native.target.style.cursor = els && els.length ? 'pointer' : 'default'); },
         plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, usePointStyle: true } },
-          tooltip: { callbacks: { title: items => 'สัปดาห์ ' + items[0].label.replace(' ◀', ''), afterBody: items => { const i = items[0].dataIndex; return occ[i] != null ? 'Occupancy ' + occ[i].toFixed(0) + '%' : ''; } } } },
+          tooltip: { callbacks: { title: items => 'สัปดาห์ ' + items[0].label.replace(' ◀', ''), afterBody: items => { const i = items[0].dataIndex; return (occ[i] != null ? 'Occupancy ' + occ[i].toFixed(0) + '%\n' : '') + 'คลิกเพื่อดูรายวัน'; } } } },
         scales: { x: { grid: { display: false }, ticks: { maxRotation: 0, autoSkip: true, maxTicksLimit: 10 } }, y: { beginAtZero: true, grid: { color: '#eef0f5' }, ticks: { maxTicksLimit: 5 } } }
       }
     });
+  }
+  // Drill-down: one week → per day × window (booked / opened)
+  function slotsOpenWeek(ws) {
+    const today = slotsTodayStr();
+    let C = 0, B = 0;
+    const rows = [0, 1, 2, 3, 4, 5, 6].map(i => {
+      const d = slotsAddDaysStr(ws, i), r = SLOTS_BY_DATE[d], w = slotsWinOf(r);
+      const c = r ? r.availTotal : 0, b = r ? r.bookedTotal : 0; C += c; B += b;
+      const cell = k => (w.op[k] ? `${w.bk[k]}/${w.op[k]}` : '<span style="color:#a3a8ba">–</span>');
+      const occ = c ? b / c : null;
+      return `<tr${d === today ? ' style="background:#eef2ff"' : ''}><td style="text-align:left">${slotsFormatDateHeader(d)}</td><td>${cell(0)}</td><td>${cell(1)}</td><td>${cell(2)}</td><td>${c ? b + '/' + c : '–'}</td>
+        <td style="font-weight:700;color:${occ == null ? 'var(--muted)' : occ > 0.8 ? 'var(--bad)' : occ >= 0.6 ? '#b45309' : 'var(--good)'}">${occ == null ? (d >= today ? 'ยังไม่ลง' : '–') : Math.round(occ * 100) + '%'}</td></tr>`;
+    }).join('');
+    slotsOpenModal(`สัปดาห์ ${slotsFormatDateHeader(ws)} – ${slotsFormatDateHeader(slotsAddDaysStr(ws, 6))}`, `จองแล้ว ${B} / เปิด ${C} slot · occupancy ${slotsPct(B, C)} · ตัวเลข = จองแล้ว/เปิด`,
+      `<table class="detail-table"><thead><tr><th style="text-align:left">วันที่</th><th>เช้า</th><th>บ่าย</th><th>เย็น</th><th>รวม</th><th>Occ</th></tr></thead><tbody>${rows}</tbody></table>`);
   }
 
   // Section 4 — per consultant (EdCon)
